@@ -1,0 +1,176 @@
+name: APK Blood Strike
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gusdslara/gamepadman-android
+          ref: 693c29caecee27f302ae11c2286a0214509135d7
+      - name: Aplicar visual Blood Strike
+        run: |
+          cat > skin.py <<'PY'
+          import re
+          def sub(path, old, new):
+              s = open(path, encoding='utf-8').read()
+              assert old in s, old
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new, 1))
+          base = 'app/src/main/java/com/gamepadman/'
+          v = base + 'ui/GamepadView.kt'
+          # tema vermelho e branco
+          for name, rgb in [('A', '0xF2, 0xF2, 0xF2'), ('B', '0xF2, 0xF2, 0xF2'), ('X', '0xF2, 0xF2, 0xF2'),
+                            ('Y', '0xF2, 0xF2, 0xF2')]:
+              s = open(v).read()
+              s = re.sub(r'val COLOR_%s = Color.rgb\([^)]*\)' % name, 'val COLOR_%s = Color.rgb(%s)' % (name, rgb), s)
+              open(v, 'w').write(s)
+          sub(v, 'val ACCENT = Color.rgb(0xA3, 0xE6, 0x35)', 'val ACCENT = Color.rgb(0xFF, 0x2D, 0x3F)')
+          sub(v, 'fill.color = Color.rgb(16, 18, 22); fill.alpha = a(alpha * 0.55f)',
+                 'fill.color = Color.rgb(10, 10, 14); fill.alpha = a(alpha * 0.40f)')
+          sub(v, 'stroke.color = Color.rgb(236, 239, 244); stroke.alpha = a(alpha * 0.8f)',
+                 'stroke.color = Color.rgb(255, 255, 255); stroke.alpha = a(alpha * 0.55f)')
+          # anel vermelho nos analogicos
+          sub(v, 'stroke.alpha = a(alpha * 0.25f); canvas.drawCircle(ox, oy, r * 0.72f, stroke)',
+                 'stroke.color = ACCENT; stroke.alpha = a(alpha * 0.7f); canvas.drawCircle(ox, oy, r * 0.72f, stroke)')
+          # RT = mira de tiro, LT = luneta; brilho ao apertar
+          sub(v, 'when (ctl) {\n            Ctl.START ->', '''if (pressed) {
+                      stroke.color = ACCENT; stroke.alpha = a(alpha * 0.6f)
+                      canvas.drawCircle(x, y, hw[i] * 1.18f, stroke)
+                  }
+                  when (ctl) {
+                      Ctl.RT -> glyphAim(canvas, x, y, r, if (pressed) Color.WHITE else ACCENT, alpha, true)
+                      Ctl.LT -> glyphAim(canvas, x, y, r, Color.WHITE, alpha, false)
+                      Ctl.START ->''')
+          sub(v, '    private fun glyphLines(', '''    private fun glyphAim(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, alpha: Float, fire: Boolean) {
+                  stroke.color = color; stroke.alpha = a(alpha.coerceAtLeast(0.6f))
+                  val c = r * 0.45f
+                  canvas.drawCircle(x, y, c, stroke)
+                  canvas.drawLine(x - c * 1.5f, y, x - c * 0.5f, y, stroke)
+                  canvas.drawLine(x + c * 0.5f, y, x + c * 1.5f, y, stroke)
+                  canvas.drawLine(x, y - c * 1.5f, x, y - c * 0.5f, stroke)
+                  canvas.drawLine(x, y + c * 0.5f, x, y + c * 1.5f, stroke)
+                  if (fire) { fill.color = color; fill.alpha = a(alpha.coerceAtLeast(0.6f)); canvas.drawCircle(x, y, c * 0.22f, fill) }
+              }
+
+              private fun glyphLines(''')
+          # gatilhos redondos e layout de FPS
+          p = base + 'layout/PadProfile.kt'
+          for t in ('LT', 'RT'):
+              sub(p, '%s(CType.TRIGGER, "%s", -1, Shape.PILL)' % (t, t), '%s(CType.TRIGGER, "%s", -1, Shape.CIRCLE)' % (t, t))
+          layout = {'LT': (.91, .20, .15), 'LB': (.08, .12, .11), 'RB': (.78, .12, .11), 'RT': (.80, .40, .23),
+                    'LS': (.16, .68, .38), 'DPAD': (.34, .84, .22), 'RS': (.64, .72, .34), 'Y': (.95, .42, .12),
+                    'X': (.93, .60, .12), 'B': (.90, .86, .14), 'A': (.79, .76, .15), 'BACK': (.40, .07, .08),
+                    'GUIDE': (.50, .07, .08), 'START': (.60, .07, .08), 'L3': (.09, .38, .11), 'R3': (.52, .86, .11)}
+          s = open(p).read()
+          for k, (x, y, z) in layout.items():
+              s, n = re.subn(r'ControlCfg\(Ctl\.%s, [^)]*\)' % k, 'ControlCfg(Ctl.%s, %sf, %sf, %sf)' % (k, x, y, z), s)
+              assert n == 1, k
+          open(p, 'w').write(s)
+          sub(p, 'var opacity: Float = 0.6f', 'var opacity: Float = 0.75f')
+          # nao oferecer a atualizacao original por cima
+          sub('app/build.gradle.kts', 'versionCode = 6', 'versionCode = 1000')
+          # ---- v2: simbolos de funcao ----
+          import math, re
+          def arc(r,a0,a1,n=14):
+              return 'P '+' '.join('%.1f,%.1f'%(r*math.cos(math.radians(a0+(a1-a0)*i/n)), r*math.sin(math.radians(a0+(a1-a0)*i/n))) for i in range(n+1))
+          ICONS = {
+           'RT': 'C 0 0 6;D 0 0 1.8;L -10 0 -4 0;L 4 0 10 0;L 0 -10 0 -4;L 0 4 0 10',
+           'LT': 'C 0 0 9;C 0 0 3;L -9 0 -3 0;L 3 0 9 0;L 0 3 0 9;D 0 0 1',
+           'A':  'P -7,-1 0,-8 7,-1;P -7,6 0,-1 7,6;L -7 9 7 9',
+           'B':  'P -7,-9 0,-2 7,-9;P -7,-2 0,5 7,-2;L -7 9 7 9',
+           'X':  arc(7,-50,250)+';P -7.5,-9 -2.4,-6.6 -5.6,-2',
+           'Y':  'L -9 -4 8 -4;P 3,-9 8,-4 3,1;L -8 5 9 5;P -3,0 -8,5 -3,10',
+           'LB': 'C 0 3 6.5;P -2.5,-3 -2.5,-7 2.5,-7 2.5,-3;P 2.5,-7 7,-8 8,-2',
+           'RB': 'P 2,-10 -6,1 0,1 -2,10 6,-2 0,-2 2,-10',
+           'L3': 'P -3,-7 4,0 -3,7;P 3,-7 10,0 3,7;L -10 -4 -5 -4;L -10 0 -3 0;L -10 4 -5 4',
+           'R3': 'P -3,2 7,-9 9,-9 9,-6 -1,5;L -6 0 1 7;L -3 4 -8 9',
+           'BACK': 'P -9,-6 -3,-8 3,-6 9,-8 9,6 3,8 -3,6 -9,8 -9,-6;L -3 -8 -3 6;L 3 -6 3 8',
+           'START': 'L -8 -6 8 -6;L -8 0 8 0;L -8 6 8 6',
+           'GUIDE': 'C 0 0 8;L 0 -1 0 5;D 0 -4.5 1.3',
+           'DPAD': 'P -3,-10 3,-10 3,-3 10,-3 10,3 3,3 3,10 -3,10 -3,3 -10,3 -10,-3 -3,-3 -3,-10',
+           'LS': 'L -8 0 8 0;L 0 -8 0 8;P -3,-5 0,-8 3,-5;P -3,5 0,8 3,5;P -5,-3 -8,0 -5,3;P 5,-3 8,0 5,3',
+           'RS': 'P -10,0 -5,-5 0,-6 5,-5 10,0 5,5 0,6 -5,5 -10,0;C 0 0 3',
+          }
+          kt = ',\n'.join('        Ctl.%s to "%s"' % kv for kv in ICONS.items())
+          s = open(v).read()
+          i = s.index('        when (ctl) {\n            Ctl.RT -> glyphAim')
+          j = s.index('    private fun glyphAim(')
+          new = '''        if (ctl == Ctl.RT && !pressed) {
+                      fill.color = ACCENT; fill.alpha = a(alpha * 0.45f)
+                      canvas.drawCircle(x, y, hw[i] * 0.90f, fill)
+                  }
+                  stroke.color = ACCENT; stroke.alpha = a(alpha * 0.9f)
+                  rect.set(x - hw[i] * 1.10f, y - hw[i] * 1.10f, x + hw[i] * 1.10f, y + hw[i] * 1.10f)
+                  canvas.drawArc(rect, 20f, 50f, false, stroke)
+                  canvas.drawArc(rect, 200f, 50f, false, stroke)
+                  val ink = if (pressed && ctl != Ctl.RT) Color.rgb(16, 18, 22) else Color.WHITE
+                  glyph(canvas, ctl, x, y - r * 0.10f, r * 0.052f, ink, alpha)
+                  text.color = ink; text.alpha = a(alpha * 0.75f); text.textSize = r * 0.24f
+                  canvas.drawText(ctl.label, x, y + r * 0.78f, text)
+              }
+
+              private val icons: Map<Ctl, String> = mapOf(
+          ''' + kt + '''
+              )
+
+              /** Desenha um simbolo num espaco de -10..10 (L linha, C circulo, D ponto, P tracado). */
+              private fun glyph(canvas: Canvas, ctl: Ctl, x: Float, y: Float, k: Float, color: Int, alpha: Float) {
+                  val spec = icons[ctl] ?: return
+                  stroke.color = color; stroke.alpha = a(alpha.coerceAtLeast(0.6f))
+                  fill.color = color; fill.alpha = a(alpha.coerceAtLeast(0.6f))
+                  for (cmd in spec.split(';')) {
+                      val t = cmd.split(' ', ',')
+                      val n = FloatArray(t.size - 1) { t[it + 1].toFloat() * k }
+                      when (t[0]) {
+                          "L" -> canvas.drawLine(x + n[0], y + n[1], x + n[2], y + n[3], stroke)
+                          "C" -> canvas.drawCircle(x + n[0], y + n[1], n[2], stroke)
+                          "D" -> canvas.drawCircle(x + n[0], y + n[1], n[2], fill)
+                          else -> {
+                              path.reset(); path.moveTo(x + n[0], y + n[1])
+                              for (p in 2 until n.size step 2) path.lineTo(x + n[p], y + n[p + 1])
+                              canvas.drawPath(path, stroke)
+                          }
+                      }
+                  }
+              }
+
+          '''
+          k = s.index('    private fun glyphLines(')
+          s = s[:i] + new + s[k:]
+          # remove glifos antigos
+          a0 = s.index('    private fun glyphLines(')
+          s = s[:a0].rstrip() + '\n}\n'
+          # analogicos e d-pad com simbolo
+          old = 'canvas.drawText(profile.controls[i].ctl.label, kx, ky - (text.descent() + text.ascent()) / 2f, text)'
+          assert old in s
+          s = s.replace(old, 'glyph(canvas, profile.controls[i].ctl, kx, ky, kr * 0.065f, if (active) Color.WHITE else ACCENT, alpha)')
+          old = '        // direction chevrons\n'
+          assert old in s
+          s = s.replace(old, '        glyph(canvas, Ctl.DPAD, x, y, arm * 0.055f, ACCENT, alpha)\n' + old)
+          open(v, 'w').write(s)
+          for t in ('LB', 'RB'):
+              sub(p, '%s(CType.BUTTON, "%s", Btn.%s, Shape.PILL)' % (t, t, t), '%s(CType.BUTTON, "%s", Btn.%s, Shape.CIRCLE)' % (t, t, t))
+          layout = {'LT': (.91,.19,.16), 'LB': (.69,.20,.14), 'RB': (.80,.14,.14), 'RT': (.82,.43,.25),
+                    'LS': (.15,.67,.40), 'DPAD': (.32,.84,.23), 'RS': (.63,.73,.32), 'Y': (.95,.42,.13),
+                    'X': (.94,.62,.14), 'B': (.90,.86,.16), 'A': (.80,.74,.17), 'BACK': (.40,.08,.10),
+                    'GUIDE': (.50,.08,.09), 'START': (.60,.08,.10), 'L3': (.09,.36,.14), 'R3': (.72,.89,.13)}
+          s = open(p).read()
+          for key,(x,y,z) in layout.items():
+              s = re.sub(r'ControlCfg\(Ctl\.%s, [^)]*\)' % key, 'ControlCfg(Ctl.%s, %sf, %sf, %sf)' % (key,x,y,z), s)
+          open(p,'w').write(s)
+          PY
+          python3 skin.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - run: gradle :app:assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GamepadMan-BloodStrike
+          path: app/build/outputs/apk/release/*.apk
