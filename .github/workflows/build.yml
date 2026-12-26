@@ -160,6 +160,54 @@ jobs:
           for key,(x,y,z) in layout.items():
               s = re.sub(r'ControlCfg\(Ctl\.%s, [^)]*\)' % key, 'ControlCfg(Ctl.%s, %sf, %sf, %sf)' % (key,x,y,z), s)
           open(p,'w').write(s)
+          # ---- v3: cores, mira travada, nomes, efeitos ----
+          s = open(v).read()
+          def rep(old, new):
+              global s
+              assert old in s, old
+              s = s.replace(old, new, 1)
+          rep('val ACCENT = Color.rgb(0xFF, 0x2D, 0x3F)', '''var ACCENT = Color.rgb(0xFF, 0x2D, 0x3F)
+                  val THEMES = intArrayOf(Color.rgb(0xFF, 0x2D, 0x3F), Color.rgb(0x2D, 0x8C, 0xFF), Color.rgb(0xA8, 0x4D, 0xFF))''')
+          rep('    private val density = resources.displayMetrics.density\n', '''    private val density = resources.displayMetrics.density
+              private val prefs = context.getSharedPreferences("skin", Context.MODE_PRIVATE)
+              private var theme = prefs.getInt("theme", 0).mod(THEMES.size).also { ACCENT = THEMES[it] }
+              private var aimLock = false
+          ''')
+          rep('                pressCount[i]++\n                buzz(); invalidate()\n', '''                pressCount[i]++
+                          val c = profile.controls[i].ctl
+                          if (c == Ctl.LT) aimLock = !aimLock
+                          if (c == Ctl.GUIDE) {
+                              theme = (theme + 1) % THEMES.size
+                              ACCENT = THEMES[theme]
+                              prefs.edit().putInt("theme", theme).apply()
+                          }
+                          if (c == Ctl.RT) buzzFire() else buzz()
+                          invalidate()
+          ''')
+          rep('        pressCount.fill(0)\n', '        pressCount.fill(0)\n        aimLock = false\n')
+          rep('Ctl.LT -> if (pressCount[i] > 0) s.lt = 1f', 'Ctl.LT -> if (aimLock) s.lt = 1f\n                    Ctl.GUIDE -> {}')
+          rep('    private fun buzz() {\n', '''    private fun buzzFire() {
+                  if (!profile.haptics) return
+                  try { vibrator?.vibrate(VibrationEffect.createOneShot(35L, 255)) } catch (_: Throwable) { }
+              }
+
+              private fun buzz() {
+          ''')
+          rep('val pressed = pressCount[i] > 0\n', 'val pressed = pressCount[i] > 0 || (ctl == Ctl.LT && aimLock)\n')
+          rep('canvas.drawCircle(x, y, hw[i] * 1.18f, stroke)\n', '''canvas.drawCircle(x, y, hw[i] * 1.18f, stroke)
+                      fill.color = ACCENT; fill.alpha = a(alpha * 0.25f)
+                      canvas.drawCircle(x, y, hw[i] * 1.30f, fill)
+          ''')
+          rep('canvas.drawText(ctl.label, x, y + r * 0.78f, text)', 'canvas.drawText(names[ctl] ?: ctl.label, x, y + r * 0.78f, text)')
+          rep('    private val icons: Map<Ctl, String> = mapOf(', '''    private val names: Map<Ctl, String> = mapOf(
+                  Ctl.RT to "Atirar", Ctl.LT to "Mirar", Ctl.A to "Pular", Ctl.B to "Agachar",
+                  Ctl.X to "Recarregar", Ctl.Y to "Trocar", Ctl.LB to "Granada", Ctl.RB to "Habilidade",
+                  Ctl.L3 to "Correr", Ctl.R3 to "Faca", Ctl.BACK to "Mapa", Ctl.START to "Menu", Ctl.GUIDE to "Cor"
+              )
+
+              private val icons: Map<Ctl, String> = mapOf(''')
+          open(v, 'w').write(s)
+          sub('app/build.gradle.kts', 'versionCode = 1000', 'versionCode = 1001')
           PY
           python3 skin.py
       - uses: actions/setup-java@v4
