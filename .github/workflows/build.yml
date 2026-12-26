@@ -208,6 +208,48 @@ jobs:
               private val icons: Map<Ctl, String> = mapOf(''')
           open(v, 'w').write(s)
           sub('app/build.gradle.kts', 'versionCode = 1000', 'versionCode = 1001')
+          # ---- v4: funcoes reais do Blood Strike ----
+          s = open(v).read()
+          def rep(old, new):
+              global s
+              assert old in s, old
+              s = s.replace(old, new, 1)
+          def icon(name, spec):
+              global s
+              s, n = re.subn(r'Ctl\.%s to "[PLCD] [^"]*"' % name, 'Ctl.%s to "%s"' % (name, spec), s)
+              assert n == 1, name
+          icon('LB', 'P 2,-10 -6,1 0,1 -2,10 6,-2 0,-2 2,-10;C 0 0 11')
+          icon('R3', 'P 0,10 -6,-1 -6,-5 -3,-9 3,-9 6,-5 6,-1 0,10;C 0 -3 2.5')
+          for a, b in [('Ctl.LB to "Granada"', 'Ctl.LB to "Poder 2"'), ('Ctl.RB to "Habilidade"', 'Ctl.RB to "Poder"'),
+                       ('Ctl.R3 to "Faca"', 'Ctl.R3 to "Marcar"'), ('Ctl.X to "Recarregar"', 'Ctl.X to "Usar/Carregar"'),
+                       ('Ctl.Y to "Trocar"', 'Ctl.Y to "Arma"')]:
+              rep(a, b)
+          i = s.index('        glyph(canvas, Ctl.DPAD, x, y')
+          j = s.index('\n', s.index('triangle(canvas, x + d + t * 0.5f')) + 1
+          s = s[:i] + '''        val d = r * 0.66f
+                  val k = arm * 0.075f
+                  // cima = cura, direita = granada, baixo = emote, esquerda = inspecionar/item tatico
+                  symbol(canvas, "P -3,-9 3,-9 3,-3 9,-3 9,3 3,3 3,9 -3,9 -3,3 -9,3 -9,-3 -3,-3 -3,-9", x, y - d, k, Color.WHITE, alpha)
+                  symbol(canvas, "C 0 3 6.5;P -2.5,-3 -2.5,-7 2.5,-7 2.5,-3;P 2.5,-7 7,-8 8,-2", x + d, y, k, Color.WHITE, alpha)
+                  symbol(canvas, "C 0 0 9;D -3 -3 1.3;D 3 -3 1.3;P -5,2 -2,5 2,5 5,2", x, y + d, k, Color.WHITE, alpha)
+                  symbol(canvas, "C -2 -2 6;L 2.5 2.5 9 9", x - d, y, k, Color.WHITE, alpha)
+          ''' + s[j:]
+          rep('''        val spec = icons[ctl] ?: return
+          ''', '''        symbol(canvas, icons[ctl] ?: return, x, y, k, color, alpha)
+              }
+
+              private fun symbol(canvas: Canvas, spec: String, x: Float, y: Float, k: Float, color: Int, alpha: Float) {
+          ''')
+          open(v, 'w').write(s)
+          sub('app/build.gradle.kts', 'versionCode = 1001', 'versionCode = 1002')
+          # ---- v5: botao de lootear ----
+          s = open(v).read()
+          s, n = re.subn(r'Ctl\.X to "P [^"]*"', 'Ctl.X to "P -8,-1 -8,9 8,9 8,-1;L -10 -1 10 -1;L 0 -10 0 4;P -4,0 0,4 4,0"', s)
+          assert n == 1
+          assert 'Ctl.X to "Usar/Carregar"' in s
+          s = s.replace('Ctl.X to "Usar/Carregar"', 'Ctl.X to "Lootear/Recar."')
+          open(v, 'w').write(s)
+          sub('app/build.gradle.kts', 'versionCode = 1002', 'versionCode = 1003')
           PY
           python3 skin.py
       - uses: actions/setup-java@v4
